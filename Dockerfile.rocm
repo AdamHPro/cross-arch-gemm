@@ -1,0 +1,20 @@
+# Reproducible ROCm environment for building and benchmarking cross-arch-gemm on AMD MI300X
+FROM rocm/dev-ubuntu-24.04:6.3
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    cmake \
+    git \
+    libopenblas-dev \
+    rocblas-dev \
+    rocprofiler-sdk \
+    python3 \
+    python3-matplotlib \
+    python3-numpy \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /workspace/cross-arch-gemm
+COPY . .
+
+RUN make hip ARCH=gfx942
+
+CMD ["./scripts/run_mi300x_suite.sh"]
