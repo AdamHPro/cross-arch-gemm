@@ -1,5 +1,11 @@
 # cross-arch-gemm
 
+[![CI](https://github.com/AdamHPro/cross-arch-gemm/actions/workflows/ci.yml/badge.svg)](https://github.com/AdamHPro/cross-arch-gemm/actions/workflows/ci.yml)
+![C++20](https://img.shields.io/badge/C%2B%2B-20-blue)
+![Arm64 NEON](https://img.shields.io/badge/CPU-Arm64%20NEON-0091BD)
+![AMD ROCm HIP](https://img.shields.io/badge/GPU-AMD%20HIP%20%2F%20ROCm-ED1C24)
+![NVIDIA CUDA](https://img.shields.io/badge/GPU-NVIDIA%20CUDA-76B900)
+
 A self-contained **C++20 / GPU** benchmark lab optimizing dense matrix multiplication ($C = A \times B$) from scratch across three distinct hardware architectures under a single, unified protocol:
 
 - **CPU (Arm64 / Armv9):** Apple M4 (10 cores) — from naive `i-j-k` to a hand-written **Arm64 NEON `4×8` packed micro-kernel** vs Apple Accelerate / OpenBLAS.
@@ -49,24 +55,16 @@ Measured on CentraleSupélec Metz cluster nodes (`dani12` RTX 5080 Blackwell & `
 
 ---
 
-### 3. AMD Instinct MI300X (CDNA3, HIP / ROCm, $N = 4096$)
+### 3. AMD Instinct MI300X (HIP / ROCm) — Port Ready for Execution
 
-All 8 HIP kernels (`k0` → `k7`), `rocBLAS` baselines, Triton comparison, and `rocprofv3` scripts are implemented and ready to execute on AMD Developer Cloud (`gfx942`). Results will populate `results/amd_mi300x_rocm/` and auto-generate `mi300x_progression.png`, `cross_arch_comparison.png`, and `roofline_mi300x.png`:
+The full AMD CDNA3 (`gfx942`) GPU pipeline is implemented and packaged for single-command execution (`./scripts/run_mi300x_suite.sh` & `./scripts/run_mi300x_profile.sh`) as soon as AMD Developer Cloud MI300X credits are active:
 
-| Kernel | Precision | Technique | MI300X TFLOPS | % of `rocBLAS` |
-| :--- | :---: | :--- | :---: | :---: |
-| `hip_k0_1d_1024` | FP32 | 1D horizontal blocks (Metz K0 port) | *pending MI300X run* | — |
-| `hip_k1_2d_64x8` | FP32 | 2D blocks aligned to Wavefront 64 | *pending MI300X run* | — |
-| `hip_k2_lds_32x32` | FP32 | LDS tiling + boundary handling | *pending MI300X run* | — |
-| `hip_k3_reg1d` | FP32 | 1D thread coarsening (`TM=8`) | *pending MI300X run* | — |
-| `hip_k4_reg2d` | FP32 | 2D register tiling (`BM=BN=128, 8×8/thread`) | *pending MI300X run* | — |
-| `hip_k5_vec_pad` | FP32 | `float4` loads + transposed/padded LDS | *pending MI300X run* | — |
-| `hip_k6_double_buf` | FP32 | Double-buffered LDS software pipelining | *pending MI300X run* | — |
-| `triton_fp32` | FP32 | Autotuned Triton DSL baseline | *pending MI300X run* | — |
-| `hip_rocblas_fp32` | FP32 | Official AMD `rocBLAS` (`rocblas_sgemm`) | *pending MI300X run* | 100% |
-| `hip_k7_mfma_fp16` | FP16→FP32 | CDNA3 Matrix Cores (`v_mfma_f32_16x16x16f16`) | *pending MI300X run* | — |
-| `triton_fp16` | FP16→FP32 | Autotuned Triton FP16 baseline | *pending MI300X run* | — |
-| `hip_rocblas_fp16` | FP16→FP32 | Official AMD `rocBLAS` (`rocblas_gemm_ex`) | *pending MI300X run* | 100% |
+| Component | Files | What It Implements |
+| :--- | :--- | :--- |
+| **Metz-parity HIP kernels** | `src/hip/k0_naive_1d.hip` → `k2_lds_tiled.hip` | Direct Wavefront-64 ports of `K0` (incl. vertical anti-pattern), `K1` (2D blocks), and `K2` (LDS tiling + zero-padded boundaries) for head-to-head comparison vs Blackwell RTX 5080. |
+| **High-performance FP32 kernels** | `src/hip/k3_reg_tiling_1d.hip` → `k6_double_buffer.hip` | 1D thread coarsening (`TM=8`), 2D register tiling (`BM=BN=128, 8×8/thread`), `float4` loads + transposed/padded LDS (bank-conflict free), and double-buffered software pipelining. |
+| **CDNA3 Matrix Cores (FP16→FP32)** | `src/hip/k7_mfma_fp16.hip` | Wavefront-cooperative `v_mfma_f32_16x16x16f16` kernel (4 wavefronts/block, `64×64` tile) validated against `rocblas_gemm_ex`. |
+| **Baselines, DSL & Profiling** | `src/hip/hip_runner.hip`, `triton/bench_triton_gemm.py`, `analysis/plot_roofline.py` | Row-major `rocBLAS` (`sgemm` & `gemm_ex`), autotuned Triton comparison, `rocprofv3` hardware counters, and automated MI300X Roofline generation. |
 
 ---
 
