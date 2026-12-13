@@ -1,0 +1,20 @@
+# Build artifacts
+build/
+*.o
+*.out
+*.so
+*.dylib
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Profiling raw traces (keep clean CSVs only)
+*.db
+*.sqlite
+*.qdrep
+*.nsys-rep
+*.ncu-rep
+rpd_trace*
