@@ -12,6 +12,8 @@ A self-contained **C++20 / GPU** benchmark lab optimizing dense matrix multiplic
 - **AMD GPU (CDNA3, Wavefront 64):** AMD Instinct MI300X (**HIP / ROCm**) — from 1D naive kernels (`k0`) through LDS tiling, 2D register tiling, `float4` vectorization, LDS bank-conflict padding, double buffering (`k6`), and **CDNA3 Matrix Cores (`MFMA` FP16, `k7`)**, benchmarked against **`rocBLAS`** and **Triton**.
 - **NVIDIA GPU (Archived Baselines, Warp 32):** RTX 5080 (Blackwell `sm_120`) and RTX 2080 Ti (Turing `sm_75`) measured under the exact same $N = 4096$ protocol (`results/metz_cuda_archive/`).
 
+![Cross-Architecture GEMM Summary](figures/linkedin_gemm_summary.png)
+
 ---
 
 ## Why This Project Exists
