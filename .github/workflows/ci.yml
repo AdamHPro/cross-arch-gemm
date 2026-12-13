@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-validate:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install OpenBLAS (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libopenblas-dev
+
+      - name: Build with Makefile
+        run: |
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            make cpu CXX=g++
+          else
+            make cpu
+          fi
+
+      - name: Run numerical validation (non-multiple boundary N=513)
+        run: ./build/gemm_cpu --size 513 --runs 1
+
+      - name: Verify CMake build
+        run: |
+          cmake -B build_cmake -DCMAKE_BUILD_TYPE=Release
+          cmake --build build_cmake -j
+          ./build_cmake/gemm_cpu --size 257 --runs 1
