@@ -1,0 +1,11 @@
+device,arch,precision,size,kernel,block_x,block_y,time_kernel_s,gflops_kernel,time_total_s,gflops_total,notes
+Xeon_4C_HT,x86_64_tx06,fp32,4096,cpu_omp_ikj_4t,4,1,6.116,22.5,6.116,22.5,OpenMP i-k-j 4 threads
+Xeon_4C_HT,x86_64_tx06,fp32,4096,cpu_omp_ikj_8t,8,1,3.372,40.8,3.372,40.8,OpenMP i-k-j 8 threads (HT)
+RTX_2080_Ti,sm_75_turing,fp32,4096,k0_1d_horizontal,32,1,0.470,292.3,,,Coalesced B and C
+RTX_2080_Ti,sm_75_turing,fp32,4096,k0_1d_horizontal,128,1,0.457,300.4,,,Coalesced B and C
+RTX_2080_Ti,sm_75_turing,fp32,4096,k0_1d_horizontal,512,1,0.452,304.1,,,Coalesced B and C
+RTX_2080_Ti,sm_75_turing,fp32,4096,k0_1d_horizontal,1024,1,0.425,323.8,0.456,301.3,Best K0 on Turing (7.9x CPU)
+RTX_2080_Ti,sm_75_turing,fp32,4096,k0_1d_vertical,32,1,1.131,121.5,,,Non-coalesced A (2.4x slower)
+RTX_2080_Ti,sm_75_turing,fp32,4096,k0_1d_vertical,128,1,2.713,50.7,,,Non-coalesced A (5.9x slower)
+RTX_2080_Ti,sm_75_turing,fp32,4096,k0_1d_vertical,512,1,1.816,75.7,,,Non-coalesced A (4.0x slower)
+RTX_2080_Ti,sm_75_turing,fp32,4096,k0_1d_vertical,1024,1,7.720,17.8,,,Non-coalesced A + L1 thrashing (18x slower)
