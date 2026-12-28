@@ -103,7 +103,7 @@ std::vector<BenchResult> run_cpu_suite(const BenchConfig& cfg) {
     if (cfg.uniform_init) {
         init_matrices_uniform(A, B, n);
     } else {
-        init_matrices_metz(A, B, n);
+        init_matrices_deterministic(A, B, n);
     }
     std::vector<float> C(static_cast<size_t>(n) * n, 0.0f);
     std::vector<float> C_ref;

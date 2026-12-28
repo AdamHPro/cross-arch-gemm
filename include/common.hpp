@@ -17,14 +17,14 @@
 #endif
 
 struct BenchConfig {
-    std::string target = "cpu";      // "cpu" or "hip"
+    std::string target = "cpu";      // "cpu" or "cuda"
     std::string kernel = "all";      // kernel name or "all"
     int size = 1024;                 // matrix side N (N x N)
     int runs = 3;                    // timed iterations (best is kept)
     int threads = 0;                 // 0 = hardware_concurrency
     bool check = true;               // validate against vendor BLAS
-    bool metz_mode = false;          // include H2D/D2H transfers like Metz protocol
-    bool uniform_init = false;       // use [-1, 1] instead of Metz deterministic init
+    bool e2e_mode = false;           // include pinned H2D + D2H transfers (GPU)
+    bool uniform_init = false;       // use [-1, 1] instead of deterministic init
     std::string csv_path = "";       // optional CSV output path
 };
 
@@ -53,8 +53,8 @@ inline double now_seconds() {
     return std::chrono::duration<double>(clock::now().time_since_epoch()).count();
 }
 
-// Exact deterministic initialization used in the Metz CUDA benchmark suite.
-inline void init_matrices_metz(std::vector<float>& A, std::vector<float>& B, int n) {
+// Deterministic initialization used across all CPU and GPU FP32 benchmarks.
+inline void init_matrices_deterministic(std::vector<float>& A, std::vector<float>& B, int n) {
     A.resize(static_cast<size_t>(n) * n);
     B.resize(static_cast<size_t>(n) * n);
     for (int i = 0; i < n; ++i) {
@@ -65,7 +65,7 @@ inline void init_matrices_metz(std::vector<float>& A, std::vector<float>& B, int
     }
 }
 
-// Bounded uniform [-1, 1] init, required for FP16/BF16 to avoid overflow (> 65504).
+// Bounded uniform [-1, 1] init, required for FP16 Tensor Cores to avoid overflow (> 65504).
 inline void init_matrices_uniform(std::vector<float>& A, std::vector<float>& B, int n) {
     A.resize(static_cast<size_t>(n) * n);
     B.resize(static_cast<size_t>(n) * n);
@@ -77,7 +77,7 @@ inline void init_matrices_uniform(std::vector<float>& A, std::vector<float>& B, 
     }
 }
 
-// Simple parallel loop: uses OpenMP on Linux/ROCm, falls back to std::thread on macOS.
+// Simple parallel loop: uses OpenMP on Linux, falls back to std::thread on macOS.
 template <typename Fn>
 inline void parallel_for(int start, int end, int num_threads, Fn&& fn) {
     if (num_threads <= 1 || end - start <= 1) {
@@ -108,7 +108,7 @@ inline void parallel_for(int start, int end, int num_threads, Fn&& fn) {
 }
 
 inline void print_result(const BenchResult& r) {
-    std::cout << std::left << std::setw(22) << r.kernel
+    std::cout << std::left << std::setw(24) << r.kernel
               << " | N=" << std::setw(4) << r.size
               << " | " << std::setw(4) << r.precision
               << " | kernel: " << std::fixed << std::setprecision(4) << std::setw(7) << r.time_kernel_s << " s"

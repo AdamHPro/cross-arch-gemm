@@ -1,6 +1,6 @@
 #include "common.hpp"
 #include "cpu_kernels.hpp"
-#include "hip_kernels.hpp"
+#include "cuda_kernels.hpp"
 
 #include <cstdlib>
 #include <iostream>
@@ -8,14 +8,14 @@
 
 static void print_usage(const char* prog) {
     std::cout << "Usage: " << prog << " [options]\n"
-              << "  --target <cpu|hip>     Backend target (default: cpu)\n"
+              << "  --target <cpu|cuda>    Backend target (default: cpu)\n"
               << "  --kernel <name|all>    Kernel to run (default: all)\n"
               << "  --size <N>             Square matrix size N (default: 1024)\n"
               << "  --runs <K>             Timed runs, best kept (default: 3)\n"
               << "  --threads <T>          CPU threads (default: all cores)\n"
-              << "  --metz-mode            Include pinned H2D+D2H transfer timing (GPU)\n"
-              << "  --uniform              Use bounded [-1, 1] init (for FP16/BF16)\n"
-              << "  --no-check             Skip BLAS numerical validation\n"
+              << "  --e2e                  Include pinned H2D+D2H transfer timing (GPU)\n"
+              << "  --uniform              Use bounded [-1, 1] init\n"
+              << "  --no-check             Skip numerical validation\n"
               << "  --csv <path>           Append results to CSV file\n"
               << "  --help                 Show this help\n";
 }
@@ -37,8 +37,8 @@ int main(int argc, char* argv[]) {
             cfg.threads = std::atoi(argv[++i]);
         } else if (arg == "--csv" && i + 1 < argc) {
             cfg.csv_path = argv[++i];
-        } else if (arg == "--metz-mode") {
-            cfg.metz_mode = true;
+        } else if (arg == "--e2e") {
+            cfg.e2e_mode = true;
         } else if (arg == "--uniform") {
             cfg.uniform_init = true;
         } else if (arg == "--no-check") {
@@ -56,10 +56,10 @@ int main(int argc, char* argv[]) {
     std::vector<BenchResult> results;
     if (cfg.target == "cpu") {
         results = run_cpu_suite(cfg);
-    } else if (cfg.target == "hip") {
-        results = run_hip_suite(cfg);
+    } else if (cfg.target == "cuda") {
+        results = run_cuda_suite(cfg);
     } else {
-        std::cerr << "Invalid target: " << cfg.target << " (use 'cpu' or 'hip')\n";
+        std::cerr << "Invalid target: " << cfg.target << " (use 'cpu' or 'cuda')\n";
         return 1;
     }
 
