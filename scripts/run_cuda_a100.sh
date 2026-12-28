@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ARCH="${ARCH:-sm_89}"
-OUT_DIR="results/nvidia_l4"
-CSV_STEADY="${OUT_DIR}/l4_ada_4096.csv"
-CSV_E2E="${OUT_DIR}/l4_ada_e2e_4096.csv"
+ARCH="${ARCH:-sm_80}"
+OUT_DIR="results/nvidia_a100"
+CSV_STEADY="${OUT_DIR}/a100_ampere_4096.csv"
+CSV_E2E="${OUT_DIR}/a100_ampere_e2e_4096.csv"
 
 mkdir -p "${OUT_DIR}"
 rm -f "${CSV_STEADY}" "${CSV_E2E}"

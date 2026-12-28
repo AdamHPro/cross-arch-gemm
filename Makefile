@@ -1,6 +1,6 @@
 CXX      ?= clang++
 NVCC     ?= nvcc
-ARCH     ?= sm_89
+ARCH     ?= sm_80
 BUILD    := build
 
 CXXFLAGS := -std=c++20 -O3 -Iinclude -Wall -Wextra
