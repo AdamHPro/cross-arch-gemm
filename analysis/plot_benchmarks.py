@@ -1,7 +1,8 @@
 """
-Generate clean benchmark charts from CSV results in results/.
-Works immediately with local Apple M4 + archived Metz CUDA data, and
-automatically adds AMD Instinct MI300X charts once Phase 3 CSVs are present.
+Generate clean benchmark figures from CSV results in results/.
+Works immediately with local Apple M4 + NVIDIA RTX CSVs, and automatically
+generates NVIDIA L4 progression and 3-generation GPU comparison charts once
+results/nvidia_l4/l4_ada_4096.csv is added from Colab.
 """
 
 import csv
@@ -82,15 +83,14 @@ def plot_cpu_m4():
     plt.close()
 
 
-def plot_metz_archive():
-    rows_5080 = load_csv("results/metz_cuda_archive/rtx5080_blackwell_fp32_4096.csv")
-    rows_2080 = load_csv("results/metz_cuda_archive/rtx2080ti_turing_fp32_4096.csv")
+def plot_nvidia_rtx():
+    rows_5080 = load_csv("results/nvidia_rtx/rtx5080_blackwell_fp32_4096.csv")
+    rows_2080 = load_csv("results/nvidia_rtx/rtx2080ti_turing_fp32_4096.csv")
     if not rows_5080 or not rows_2080:
         return
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.5, 4.5))
 
-    # Left: RTX 5080 progression K0 -> K3
     best = {}
     for r in rows_5080:
         k = r["kernel"]
@@ -109,7 +109,6 @@ def plot_metz_archive():
     ax1.set_title("NVIDIA RTX 5080 Blackwell (N=4096)\nK3 reaches only ~9% of FP32 peak")
     ax1.set_ylim(0, max(k_vals) * 1.2)
 
-    # Right: Coalescence collapse on RTX 2080 Ti
     horiz = {int(r["block_x"]): float(r["gflops_kernel"])
              for r in rows_2080 if r["kernel"] == "k0_1d_horizontal"}
     vert = {int(r["block_x"]): float(r["gflops_kernel"])
@@ -128,117 +127,107 @@ def plot_metz_archive():
     ax2.legend(loc="upper right")
 
     plt.tight_layout()
-    plt.savefig(os.path.join(FIG_DIR, "metz_cuda_archive.png"), dpi=160)
+    plt.savefig(os.path.join(FIG_DIR, "nvidia_rtx_baselines.png"), dpi=160)
     plt.close()
 
 
-def plot_mi300x():
-    rows = load_csv("results/amd_mi300x_rocm/mi300x_steady_4096.csv")
+def plot_nvidia_l4():
+    rows = load_csv("results/nvidia_l4/l4_ada_4096.csv")
     if not rows:
         return
 
-    fp32 = {r["kernel"]: float(r["gflops_kernel"]) / 1000.0
-            for r in rows if r["precision"] == "fp32"}
-    fp16 = {r["kernel"]: float(r["gflops_kernel"]) / 1000.0
-            for r in rows if r["precision"] == "fp16"}
+    by_k = {r["kernel"]: float(r["gflops_kernel"]) / 1000.0 for r in rows}
 
-    order_32 = [
-        ("hip_k0_1d_1024",    "K0\n1D"),
-        ("hip_k1_2d_64x8",    "K1\n2D"),
-        ("hip_k2_lds_32x32",  "K2\nLDS"),
-        ("hip_k3_reg1d",      "K3\nReg 1D"),
-        ("hip_k4_reg2d",      "K4\nReg 2D"),
-        ("hip_k5_vec_pad",    "K5\nfloat4+Pad"),
-        ("hip_k6_double_buf", "K6\nDblBuf"),
-        ("triton_fp32",       "Triton\nFP32"),
-        ("hip_rocblas_fp32",  "rocBLAS\nFP32"),
+    order = [
+        ("cuda_k0_vertical_1024", "K0 Vert.\n(strided)"),
+        ("cuda_k0_1d_1024",       "K0 1D\n(1024x1)"),
+        ("cuda_k1_2d_64x8",       "K1 2D\n(64x8)"),
+        ("cuda_k3_shared_32x32",  "K3 Shared\n(32x32)"),
+        ("cuda_k3_shared_16x16",  "K3 Shared\n(16x16)"),
+        ("cuda_cublas_fp32",      "cuBLAS\nFP32"),
+        ("cuda_cublas_fp16_tc",   "cuBLAS\nFP16 TC"),
     ]
-    present_32 = [(k, lbl, fp32[k]) for k, lbl in order_32 if k in fp32]
-    ref_32 = fp32.get("hip_rocblas_fp32", 0.0)
+    present = [(k, lbl, by_k[k]) for k, lbl in order if k in by_k]
+    if not present:
+        return
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 4.8), gridspec_kw={"width_ratios": [2.2, 1]})
+    labels = [lbl for _, lbl, _ in present]
+    vals = [v for _, _, v in present]
+    colors = []
+    for k, _, _ in present:
+        if "vertical" in k:
+            colors.append("#EF4444")
+        elif "fp16" in k:
+            colors.append("#7C3AED")
+        elif "cublas" in k:
+            colors.append("#0EA5E9")
+        else:
+            colors.append("#16A34A")
 
-    labels_32 = [lbl for _, lbl, _ in present_32]
-    vals_32 = [v for _, _, v in present_32]
-    colors_32 = ["#DC2626" if "rocblas" in k else ("#F59E0B" if "triton" in k else "#2563EB")
-                 for k, _, _ in present_32]
-    bars1 = ax1.bar(labels_32, vals_32, color=colors_32, width=0.6)
-    for bar, v in zip(bars1, vals_32):
-        pct = f"\n({100*v/ref_32:.0f}%)" if ref_32 > 0 else ""
-        ax1.text(bar.get_x() + bar.get_width() / 2, v + max(vals_32) * 0.02,
-                 f"{v:.1f}{pct}", ha="center", va="bottom", fontsize=8, fontweight="bold")
-    ax1.set_ylabel("Performance (TFLOPS)")
-    ax1.set_title("AMD Instinct MI300X — FP32 GEMM Progression (N=4096)")
-    ax1.set_ylim(0, max(vals_32) * 1.22)
+    fig, ax = plt.subplots(figsize=(10.5, 4.8))
+    bars = ax.bar(labels, vals, color=colors, width=0.58)
+    for bar, v in zip(bars, vals):
+        ax.text(bar.get_x() + bar.get_width() / 2, v + max(vals) * 0.02,
+                f"{v:.2f} TF", ha="center", va="bottom", fontsize=9, fontweight="bold")
 
-    order_16 = [
-        ("hip_k7_mfma_fp16", "K7\nMFMA FP16"),
-        ("triton_fp16",      "Triton\nFP16"),
-        ("hip_rocblas_fp16", "rocBLAS\nFP16"),
-    ]
-    present_16 = [(k, lbl, fp16[k]) for k, lbl in order_16 if k in fp16]
-    if present_16:
-        ref_16 = fp16.get("hip_rocblas_fp16", 0.0)
-        labels_16 = [lbl for _, lbl, _ in present_16]
-        vals_16 = [v for _, _, v in present_16]
-        colors_16 = ["#DC2626" if "rocblas" in k else ("#F59E0B" if "triton" in k else "#7C3AED")
-                     for k, _, _ in present_16]
-        bars2 = ax2.bar(labels_16, vals_16, color=colors_16, width=0.55)
-        for bar, v in zip(bars2, vals_16):
-            pct = f"\n({100*v/ref_16:.0f}%)" if ref_16 > 0 else ""
-            ax2.text(bar.get_x() + bar.get_width() / 2, v + max(vals_16) * 0.02,
-                     f"{v:.1f}{pct}", ha="center", va="bottom", fontsize=8.5, fontweight="bold")
-        ax2.set_ylabel("Performance (TFLOPS)")
-        ax2.set_title("MI300X Matrix Cores — FP16 (N=4096)")
-        ax2.set_ylim(0, max(vals_16) * 1.25)
-
+    ax.set_ylabel("Kernel Performance (TFLOPS)")
+    ax.set_title("NVIDIA L4 (Ada Lovelace, sm_89) — Hand-Written CUDA vs cuBLAS & Tensor Cores (N=4096)")
+    ax.set_ylim(0, max(vals) * 1.22)
     plt.tight_layout()
-    plt.savefig(os.path.join(FIG_DIR, "mi300x_progression.png"), dpi=160)
+    plt.savefig(os.path.join(FIG_DIR, "l4_cuda_progression.png"), dpi=160)
     plt.close()
 
 
-def plot_cross_arch():
-    rows_mi = load_csv("results/amd_mi300x_rocm/mi300x_steady_4096.csv")
-    rows_5080 = load_csv("results/metz_cuda_archive/rtx5080_blackwell_fp32_4096.csv")
-    if not rows_mi or not rows_5080:
+def plot_nvidia_cross_gen():
+    rows_l4 = load_csv("results/nvidia_l4/l4_ada_4096.csv")
+    rows_5080 = load_csv("results/nvidia_rtx/rtx5080_blackwell_fp32_4096.csv")
+    if not rows_l4 or not rows_5080:
         return
 
-    mi = {r["kernel"]: float(r["gflops_kernel"]) for r in rows_mi if r["precision"] == "fp32"}
+    l4 = {r["kernel"]: float(r["gflops_kernel"]) / 1000.0 for r in rows_l4}
     r5 = {}
     for r in rows_5080:
         k = r["kernel"]
-        gf = float(r["gflops_kernel"])
-        if k not in r5 or gf > r5[k]:
-            r5[k] = gf
+        tf = float(r["gflops_kernel"]) / 1000.0
+        if k not in r5 or tf > r5[k]:
+            r5[k] = tf
 
-    stages = ["K0 (1D)", "K1 (2D)", "K2/K3 (LDS / Shared)"]
-    v_5080 = [r5.get("k0_1d", 0) / 1000, r5.get("k1_2d", 0) / 1000, r5.get("k3_shm_zero_pad", 0) / 1000]
-    v_mi = [
-        mi.get("hip_k0_1d_1024", 0) / 1000,
-        mi.get("hip_k1_2d_64x8", 0) / 1000,
-        max(mi.get("hip_k2_lds_16x16", 0), mi.get("hip_k2_lds_32x32", 0)) / 1000,
+    stages = ["K0 1D (1024x1)", "K1 2D (64x8)", "K3 Shared (32x32)", "K3 Shared (16x16)"]
+    v_l4 = [
+        l4.get("cuda_k0_1d_1024", 0),
+        l4.get("cuda_k1_2d_64x8", 0),
+        l4.get("cuda_k3_shared_32x32", 0),
+        l4.get("cuda_k3_shared_16x16", 0),
+    ]
+    v_5080 = [
+        r5.get("k0_1d", 0),
+        r5.get("k1_2d", 0),
+        next((float(r["gflops_kernel"]) / 1000.0 for r in rows_5080
+              if r["kernel"] == "k3_shm_zero_pad" and int(r["block_x"]) == 32), 0),
+        next((float(r["gflops_kernel"]) / 1000.0 for r in rows_5080
+              if r["kernel"] == "k3_shm_zero_pad" and int(r["block_x"]) == 16), 0),
     ]
 
     x = np.arange(len(stages))
     w = 0.35
-    fig, ax = plt.subplots(figsize=(8.5, 4.6))
-    b1 = ax.bar(x - w / 2, v_5080, w, label="NVIDIA RTX 5080 (Blackwell, Warp 32)", color="#22C55E")
-    b2 = ax.bar(x + w / 2, v_mi, w, label="AMD Instinct MI300X (CDNA3, Wavefront 64)", color="#DC2626")
+    fig, ax = plt.subplots(figsize=(9.0, 4.6))
+    b1 = ax.bar(x - w / 2, v_l4, w, label="NVIDIA L4 (Ada Lovelace, sm_89)", color="#38BDF8")
+    b2 = ax.bar(x + w / 2, v_5080, w, label="NVIDIA RTX 5080 (Blackwell, sm_120)", color="#16A34A")
 
     for bars in (b1, b2):
         for bar in bars:
             h = bar.get_height()
-            ax.text(bar.get_x() + bar.get_width() / 2, h + 0.3, f"{h:.2f}",
+            ax.text(bar.get_x() + bar.get_width() / 2, h + 0.12, f"{h:.2f}",
                     ha="center", va="bottom", fontsize=9, fontweight="bold")
 
     ax.set_ylabel("Kernel Performance (TFLOPS, FP32)")
-    ax.set_title("Cross-Architecture Parity: Same K0–K3 Kernels on Blackwell vs CDNA3 (N=4096)")
+    ax.set_title("Cross-Generation CUDA Scaling: Ada Lovelace (L4) vs Blackwell (RTX 5080), N=4096")
     ax.set_xticks(x)
     ax.set_xticklabels(stages)
-    ax.set_ylim(0, max(v_5080 + v_mi) * 1.25)
+    ax.set_ylim(0, max(v_l4 + v_5080) * 1.25)
     ax.legend()
     plt.tight_layout()
-    plt.savefig(os.path.join(FIG_DIR, "cross_arch_comparison.png"), dpi=160)
+    plt.savefig(os.path.join(FIG_DIR, "nvidia_cross_gen.png"), dpi=160)
     plt.close()
 
 
@@ -246,44 +235,43 @@ def plot_linkedin_banner():
     """
     Create a single 1x2 landscape visual (1.91:1 LinkedIn Featured ratio) combining:
       - Left:  Apple M4 (Arm64) CPU GEMM optimization (N=1024 vs N=4096)
-      - Right: NVIDIA RTX 5080 Blackwell (K0 -> K3 16x16 vs 32x32) + RTX 2080 Ti coalescence inset
+      - Right: NVIDIA CUDA GPU results (RTX 5080 Blackwell + RTX 2080 Ti coalescence,
+               or NVIDIA L4 + Tensor Cores if l4_ada_4096.csv is available)
     """
     rows_m4 = load_csv("results/apple_m4_arm64/m4_arm64_fp32.csv")
-    rows_5080 = load_csv("results/metz_cuda_archive/rtx5080_blackwell_fp32_4096.csv")
-    rows_2080 = load_csv("results/metz_cuda_archive/rtx2080ti_turing_fp32_4096.csv")
+    rows_5080 = load_csv("results/nvidia_rtx/rtx5080_blackwell_fp32_4096.csv")
+    rows_2080 = load_csv("results/nvidia_rtx/rtx2080ti_turing_fp32_4096.csv")
+    rows_l4 = load_csv("results/nvidia_l4/l4_ada_4096.csv")
     if not rows_m4 or not rows_5080 or not rows_2080:
         return
 
-    # Parse Apple M4 data
     by_size = {1024: {}, 4096: {}}
     for r in rows_m4:
         n = int(r["size"])
         if n in by_size:
             by_size[n][r["kernel"]] = float(r["gflops_kernel"])
 
-    # Parse RTX 5080 key points
-    r5080 = {}
-    for r in rows_5080:
-        key = (r["kernel"], int(r["block_x"]), int(r["block_y"]))
-        r5080[key] = float(r["gflops_kernel"])
-
-    # Parse RTX 2080 Ti coalescence (BSX=1024)
+    r5080 = {(r["kernel"], int(r["block_x"]), int(r["block_y"])): float(r["gflops_kernel"])
+             for r in rows_5080}
     c_horiz = next(float(r["gflops_kernel"]) for r in rows_2080
                    if r["kernel"] == "k0_1d_horizontal" and int(r["block_x"]) == 1024)
     c_vert = next(float(r["gflops_kernel"]) for r in rows_2080
                   if r["kernel"] == "k0_1d_vertical" and int(r["block_x"]) == 1024)
+    l4_map = {r["kernel"]: float(r["gflops_kernel"]) / 1000.0 for r in rows_l4}
 
     fig = plt.figure(figsize=(13.37, 7.0), facecolor="#FFFFFF")
     gs = fig.add_gridspec(1, 2, wspace=0.20, left=0.065, right=0.97, top=0.80, bottom=0.17)
     ax_cpu = fig.add_subplot(gs[0, 0])
     ax_gpu = fig.add_subplot(gs[0, 1])
 
-    # Global banner header
-    fig.text(0.065, 0.935, "Cross-Architecture Dense GEMM Optimization (C++20 · Arm64 NEON · CUDA · ROCm HIP)",
-             fontsize=15.5, fontweight="bold", color="#0F172A")
-    fig.text(0.065, 0.885,
-             "Measured FP32 matrix multiplication (N = 4096, 137.4 GFLOPs) across Apple Silicon CPU & NVIDIA GPUs  |  ROCm MI300X kernels ready",
-             fontsize=10.5, color="#475569")
+    subtitle = (
+        "Measured GEMM (N = 4096, 137.4 GFLOPs) across Apple M4 Arm64 NEON & NVIDIA CUDA GPUs"
+        + (f"  |  L4 cuBLAS FP16 TC: {l4_map['cuda_cublas_fp16_tc']:.1f} TFLOPS"
+           if "cuda_cublas_fp16_tc" in l4_map else "  |  cuBLAS FP32 & Tensor Cores FP16")
+    )
+    fig.text(0.065, 0.935, "Cross-Architecture Dense GEMM Optimization (C++20 · Arm64 NEON · CUDA · cuBLAS)",
+             fontsize=15.0, fontweight="bold", color="#0F172A")
+    fig.text(0.065, 0.885, subtitle, fontsize=10.5, color="#475569")
 
     # ---------------- LEFT PANEL: Apple M4 Arm64 CPU ----------------
     cpu_order = [
@@ -299,8 +287,8 @@ def plot_linkedin_banner():
 
     x_c = np.arange(len(c_labels))
     w_c = 0.37
-    b1 = ax_cpu.bar(x_c - w_c / 2, v1024, w_c, label="N = 1024 (fits in L2)", color="#93C5FD", edgecolor="none")
-    b2 = ax_cpu.bar(x_c + w_c / 2, v4096, w_c, label="N = 4096 (spills L2)", color="#1D4ED8", edgecolor="none")
+    b1 = ax_cpu.bar(x_c - w_c / 2, v1024, w_c, label="N = 1024 (fits in L2)", color="#93C5FD")
+    b2 = ax_cpu.bar(x_c + w_c / 2, v4096, w_c, label="N = 4096 (spills L2)", color="#1D4ED8")
 
     for bars in (b1, b2):
         for bar in bars:
@@ -326,77 +314,107 @@ def plot_linkedin_banner():
                 color="#1E293B",
                 bbox=dict(boxstyle="round,pad=0.45", facecolor="#F8FAFC", edgecolor="#CBD5E1"))
 
-    # ---------------- RIGHT PANEL: NVIDIA GPUs (RTX 5080 + RTX 2080 Ti inset) ----------------
-    gpu_labels = [
-        "K0 1D\n(1024x1)",
-        "K1 2D\n(64x8)",
-        "K3 Shared\n(32x32)",
-        "K3 Shared\n(16x16)",
-    ]
-    gpu_vals_tf = [
-        r5080[("k0_1d", 1024, 1)] / 1000.0,
-        r5080[("k1_2d", 64, 8)] / 1000.0,
-        r5080[("k3_shm_zero_pad", 32, 32)] / 1000.0,
-        r5080[("k3_shm_zero_pad", 16, 16)] / 1000.0,
-    ]
-    gpu_colors = ["#86EFAC", "#4ADE80", "#16A34A", "#15803D"]
+    # ---------------- RIGHT PANEL: NVIDIA CUDA GPUs ----------------
+    if "cuda_cublas_fp16_tc" in l4_map:
+        gpu_labels = [
+            "K0 1D\n(L4)",
+            "K1 2D\n(L4)",
+            "K3 Shared\n(L4 16x16)",
+            "cuBLAS\nFP32 (L4)",
+            "cuBLAS\nFP16 TC",
+        ]
+        gpu_vals_tf = [
+            l4_map.get("cuda_k0_1d_1024", 0),
+            l4_map.get("cuda_k1_2d_64x8", 0),
+            l4_map.get("cuda_k3_shared_16x16", 0),
+            l4_map.get("cuda_cublas_fp32", 0),
+            l4_map.get("cuda_cublas_fp16_tc", 0),
+        ]
+        gpu_colors = ["#86EFAC", "#4ADE80", "#16A34A", "#0EA5E9", "#7C3AED"]
+        x_g = np.arange(len(gpu_labels))
+        bars_g = ax_gpu.bar(x_g, gpu_vals_tf, width=0.55, color=gpu_colors)
+        for bar, v in zip(bars_g, gpu_vals_tf):
+            ax_gpu.text(bar.get_x() + bar.get_width() / 2, v + max(gpu_vals_tf) * 0.02,
+                        f"{v:.1f} TF", ha="center", va="bottom", fontsize=9, fontweight="bold", color="#0F172A")
+        ax_gpu.set_title("GPU — NVIDIA L4 Ada Lovelace (CUDA + cuBLAS, N=4096)",
+                         fontsize=12, fontweight="bold", color="#0F172A", pad=10, loc="left")
+        ax_gpu.set_ylabel("Kernel Performance (TFLOPS)", fontsize=10.5, color="#334155")
+        ax_gpu.set_xticks(x_g)
+        ax_gpu.set_xticklabels(gpu_labels, fontsize=9)
+        ax_gpu.set_ylim(0, max(gpu_vals_tf) * 1.25)
 
-    x_g = np.arange(len(gpu_labels))
-    bars_g = ax_gpu.bar(x_g, gpu_vals_tf, width=0.52, color=gpu_colors)
-    for bar, v in zip(bars_g, gpu_vals_tf):
-        ax_gpu.text(bar.get_x() + bar.get_width() / 2, v + 0.12, f"{v:.2f} TF",
-                    ha="center", va="bottom", fontsize=9.5, fontweight="bold", color="#0F172A")
+        l4_note = (
+            f"RTX 5080 Blackwell K3 (16x16): {r5080[('k3_shm_zero_pad', 16, 16)]/1000:.2f} TF\n"
+            f"RTX 2080 Ti coalescence drop: {c_horiz:.0f} -> {c_vert:.0f} GF (18x)"
+        )
+        ax_gpu.text(0.03, 0.94, l4_note, transform=ax_gpu.transAxes, va="top", fontsize=8.5,
+                    color="#1E293B",
+                    bbox=dict(boxstyle="round,pad=0.45", facecolor="#F8FAFC", edgecolor="#CBD5E1"))
+    else:
+        gpu_labels = [
+            "K0 1D\n(1024x1)",
+            "K1 2D\n(64x8)",
+            "K3 Shared\n(32x32)",
+            "K3 Shared\n(16x16)",
+        ]
+        gpu_vals_tf = [
+            r5080[("k0_1d", 1024, 1)] / 1000.0,
+            r5080[("k1_2d", 64, 8)] / 1000.0,
+            r5080[("k3_shm_zero_pad", 32, 32)] / 1000.0,
+            r5080[("k3_shm_zero_pad", 16, 16)] / 1000.0,
+        ]
+        gpu_colors = ["#86EFAC", "#4ADE80", "#16A34A", "#15803D"]
 
-    # Highlight 16x16 vs 32x32 occupancy insight
-    ax_gpu.annotate("Higher SM occupancy\n(6 blocks/SM vs 1)",
-                    xy=(3, gpu_vals_tf[3] + 0.45), xytext=(2.60, 6.25),
-                    ha="center", fontsize=8.5, fontweight="bold", color="#166534",
-                    arrowprops=dict(arrowstyle="->", color="#166534", lw=1.3))
+        x_g = np.arange(len(gpu_labels))
+        bars_g = ax_gpu.bar(x_g, gpu_vals_tf, width=0.52, color=gpu_colors)
+        for bar, v in zip(bars_g, gpu_vals_tf):
+            ax_gpu.text(bar.get_x() + bar.get_width() / 2, v + 0.12, f"{v:.2f} TF",
+                        ha="center", va="bottom", fontsize=9.5, fontweight="bold", color="#0F172A")
 
-    ax_gpu.set_title("GPU — NVIDIA RTX 5080 Blackwell (CUDA, N=4096)",
-                     fontsize=12, fontweight="bold", color="#0F172A", pad=10, loc="left")
-    ax_gpu.set_ylabel("Kernel Performance (TFLOPS, FP32)", fontsize=10.5, color="#334155")
-    ax_gpu.set_xticks(x_g)
-    ax_gpu.set_xticklabels(gpu_labels, fontsize=9.2)
-    ax_gpu.set_ylim(0, 7.1)
+        ax_gpu.annotate("Higher SM occupancy\n(6 blocks/SM vs 1)",
+                        xy=(3, gpu_vals_tf[3] + 0.45), xytext=(2.60, 6.25),
+                        ha="center", fontsize=8.5, fontweight="bold", color="#166534",
+                        arrowprops=dict(arrowstyle="->", color="#166534", lw=1.3))
 
-    # Clean inset card inside top-left of GPU panel (clear of Y-axis) for RTX 2080 Ti coalescence
-    inset = ax_gpu.inset_axes([0.04, 0.64, 0.48, 0.30])
-    inset.set_facecolor("#F8FAFC")
-    y_pos = [1, 0]
-    in_vals = [c_horiz, c_vert]
-    in_colors = ["#10B981", "#EF4444"]
-    in_tags = ["Coalesced: 324 GFLOPS", "Strided: 18 GFLOPS"]
-    inset.barh(y_pos, in_vals, height=0.48, color=in_colors)
-    inset.set_yticks([])
-    inset.set_xticks([])
-    inset.set_xlim(0, 480)
-    inset.set_ylim(-0.55, 1.55)
-    inset.grid(False)
-    inset.text(12, 1.0, in_tags[0], va="center", fontsize=8, fontweight="bold", color="#FFFFFF")
-    inset.text(c_vert + 12, 0.0, in_tags[1], va="center", fontsize=8, fontweight="bold", color="#991B1B")
-    inset.set_title("RTX 2080 Ti Coalescence (18x drop)", fontsize=8.4, fontweight="bold",
-                    color="#991B1B", pad=5, loc="left")
-    for spine in inset.spines.values():
-        spine.set_visible(True)
-        spine.set_edgecolor("#CBD5E1")
-        spine.set_linewidth(0.9)
+        ax_gpu.set_title("GPU — NVIDIA RTX 5080 Blackwell (CUDA, N=4096)",
+                         fontsize=12, fontweight="bold", color="#0F172A", pad=10, loc="left")
+        ax_gpu.set_ylabel("Kernel Performance (TFLOPS, FP32)", fontsize=10.5, color="#334155")
+        ax_gpu.set_xticks(x_g)
+        ax_gpu.set_xticklabels(gpu_labels, fontsize=9.2)
+        ax_gpu.set_ylim(0, 7.1)
 
-    # Footer
+        inset = ax_gpu.inset_axes([0.04, 0.64, 0.48, 0.30])
+        inset.set_facecolor("#F8FAFC")
+        y_pos = [1, 0]
+        in_vals = [c_horiz, c_vert]
+        inset.barh(y_pos, in_vals, height=0.48, color=["#10B981", "#EF4444"])
+        inset.set_yticks([])
+        inset.set_xticks([])
+        inset.set_xlim(0, 480)
+        inset.set_ylim(-0.55, 1.55)
+        inset.grid(False)
+        inset.text(12, 1.0, "Coalesced: 324 GFLOPS", va="center", fontsize=8, fontweight="bold", color="#FFFFFF")
+        inset.text(c_vert + 12, 0.0, "Strided: 18 GFLOPS", va="center", fontsize=8, fontweight="bold", color="#991B1B")
+        inset.set_title("RTX 2080 Ti Coalescence (18x drop)", fontsize=8.4, fontweight="bold",
+                        color="#991B1B", pad=5, loc="left")
+        for spine in inset.spines.values():
+            spine.set_visible(True)
+            spine.set_edgecolor("#CBD5E1")
+            spine.set_linewidth(0.9)
+
     fig.text(0.065, 0.04,
-             "github.com/AdamHPro/cross-arch-gemm   ·   Validated against Accelerate / OpenBLAS (rel. err < 1e-4)   ·   Next: AMD Instinct MI300X (HIP MFMA + Roofline)",
+             "github.com/AdamHPro/cross-arch-gemm   ·   Validated against Apple Accelerate / cuBLAS (FP32 < 1e-4, FP16 L2 < 1e-2)",
              fontsize=9, color="#64748B")
 
     out_path = os.path.join(FIG_DIR, "linkedin_gemm_summary.png")
     plt.savefig(out_path, dpi=200, facecolor="#FFFFFF")
     plt.close()
-    print(f"LinkedIn banner saved to {out_path}")
 
 
 if __name__ == "__main__":
     plot_cpu_m4()
-    plot_metz_archive()
+    plot_nvidia_rtx()
+    plot_nvidia_l4()
+    plot_nvidia_cross_gen()
     plot_linkedin_banner()
-    plot_mi300x()
-    plot_cross_arch()
     print(f"Charts generated in {FIG_DIR}/")
