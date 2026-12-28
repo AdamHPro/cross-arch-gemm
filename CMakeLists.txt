@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-option(ENABLE_HIP "Build AMD ROCm/HIP GPU backend" OFF)
+option(ENABLE_CUDA "Build NVIDIA CUDA GPU backend" OFF)
 option(ENABLE_OPENMP "Use OpenMP if available" ON)
 
 set(CPU_SOURCES
@@ -35,33 +35,23 @@ if(ENABLE_OPENMP)
     endif()
 endif()
 
-if(ENABLE_HIP)
-    enable_language(HIP)
-    find_package(rocblas REQUIRED)
+if(ENABLE_CUDA)
+    enable_language(CUDA)
+    find_package(CUDAToolkit REQUIRED)
 
-    set(HIP_SOURCES
-        src/main.cpp
-        src/cpu/cpu_gemm.cpp
-        src/cpu/cpu_neon_kernel.cpp
-        src/cpu/cpu_blas_ref.cpp
-        src/hip/hip_runner.hip
-        src/hip/k0_naive_1d.hip
-        src/hip/k1_2d_blocks.hip
-        src/hip/k2_lds_tiled.hip
-        src/hip/k3_reg_tiling_1d.hip
-        src/hip/k4_reg_tiling_2d.hip
-        src/hip/k5_vec_lds_pad.hip
-        src/hip/k6_double_buffer.hip
-        src/hip/k7_mfma_fp16.hip
+    set(CUDA_SOURCES
+        ${CPU_SOURCES}
+        src/cuda/cuda_kernels.cu
+        src/cuda/cuda_runner.cu
     )
 
-    add_executable(gemm_hip ${HIP_SOURCES})
-    target_include_directories(gemm_hip PRIVATE include)
-    target_compile_definitions(gemm_hip PRIVATE ENABLE_HIP USE_OPENBLAS)
-    target_compile_options(gemm_hip PRIVATE -O3)
-    target_link_libraries(gemm_hip PRIVATE roc::rocblas openblas pthread)
-    if(OpenMP_CXX_FOUND)
-        target_compile_definitions(gemm_hip PRIVATE USE_OPENMP)
-        target_link_libraries(gemm_hip PRIVATE OpenMP::OpenMP_CXX)
-    endif()
+    add_executable(gemm_cuda ${CUDA_SOURCES})
+    target_include_directories(gemm_cuda PRIVATE include)
+    target_compile_definitions(gemm_cuda PRIVATE ENABLE_CUDA)
+    set_target_properties(gemm_cuda PROPERTIES
+        CUDA_STANDARD 20
+        CUDA_STANDARD_REQUIRED ON
+        CUDA_ARCHITECTURES "89"
+    )
+    target_link_libraries(gemm_cuda PRIVATE CUDA::cublas pthread)
 endif()
