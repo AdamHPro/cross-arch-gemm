@@ -22,4 +22,4 @@ To keep the SIMD pipelines fed regardless of matrix size, `cpu_v4_neon` combines
 
 ## 3. Why Apple Accelerate Reaches 1,724 GFLOPS (NEON vs AMX/SME)
 
-Pure Arm64 NEON across the M4's heterogeneous cores (4 Performance + 6 Efficiency cores) tops out around ~300–350 GFLOPS in FP32, meaning `cpu_v4_neon` already extracts **~80%+ of pure NEON hardware throughput**. Apple Accelerate reaches 1,724 GFLOPS because macOS dispatches `cblas_sgemm` to Apple's dedicated **AMX / Arm SME (Scalable Matrix Extension)** matrix engine — the CPU equivalent of AMD Matrix Cores (`MFMA`) and NVIDIA Tensor Cores.
+Pure Arm64 NEON across the M4's heterogeneous cores (4 Performance + 6 Efficiency cores) tops out around ~300–350 GFLOPS in FP32, meaning `cpu_v4_neon` already extracts **~80%+ of pure NEON hardware throughput**. Apple Accelerate reaches 1,724 GFLOPS because macOS dispatches `cblas_sgemm` to Apple's dedicated **AMX / Arm SME (Scalable Matrix Extension)** matrix engine — the CPU equivalent of NVIDIA Tensor Cores.

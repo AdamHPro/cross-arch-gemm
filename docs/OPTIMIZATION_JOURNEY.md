@@ -4,27 +4,38 @@ Dense matrix multiplication $C = A \times B$ on $N \times N$ matrices performs $
 
 $$I_{\text{ideal}} = \frac{2N^3}{3N^2 \cdot 4\text{ B}} = \frac{N}{6} \approx 683 \text{ FLOP/byte}$$
 
-In practice, naive kernels never come close to 683 FLOP/byte because they reload the same elements from RAM/HBM over and over. Every optimization step in this repository moves the kernel **to the right on the Roofline model** (from memory-bound to compute-bound) and then **upward** toward peak hardware throughput.
+Naive kernels fall far short of this ceiling because they reload the same elements from RAM/VRAM over and over. Each step in this repository removes one concrete hardware bottleneck.
 
 ---
 
-## Part 1 — GPU Progression (HIP / ROCm on CDNA3)
+## 1. CPU Progression (`src/cpu/`)
 
-| Step | Kernel | Bottleneck Addressed | Key Mechanism |
+| Step | Kernel | Bottleneck Removed | Mechanism |
 | :--- | :--- | :--- | :--- |
-| **K0** | `k0_naive_1d` | Baseline & memory coalescence | Horizontal 1D blocks keep `B` reads and `C` writes contiguous across a wavefront. Swapping row/col (`k0_vertical`) broke coalescence and slowed RTX 2080 Ti by up to **18×**. |
-| **K1** | `k1_2d_blocks` | L1 cache locality | 2D blocks (`64×8`) share rows of `A` and columns of `B` across neighboring threads in the same CU/SM, improving L1 hit rate (1.6× over K0 on RTX 5080). |
-| **K2** | `k2_lds_tiled` | Global HBM traffic | Loads `TILE×TILE` sub-matrices into fast on-chip LDS/Shared Memory, reducing global reads by `TILE×`. Zero-padding handles arbitrary sizes (`1025`, `4097`) with negligible overhead. |
-| **K3** | `k3_reg_tiling_1d` | LDS bandwidth ceiling | In K2, every single FMA still requires 2 LDS loads. Having each thread compute `TM=8` rows in VGPRs reuses each `B` value 8 times in registers. |
-| **K4** | `k4_reg_tiling_2d` | Register-level arithmetic intensity | Each thread computes an `8×8` sub-tile in 64 VGPRs (`BM=BN=128, BK=16`). Every `k`-step performs **64 FMAs from only 16 LDS loads** (4 FLOPs per LDS read vs 1 in K2). |
-| **K5** | `k5_vec_lds_pad` | Memory instruction count & LDS bank conflicts | Uses 128-bit `float4` global/LDS loads (4× fewer memory instructions), stores `As` transposed `[BK][BM+4]` for unit-stride LDS reads, and pads both tiles (`+4`) to break 32-bank LDS conflicts. |
-| **K6** | `k6_double_buffer` | HBM latency & barrier stalls | Allocates two LDS buffers `[2][...]`: issues global `float4` loads for tile `t+1` into registers *before* running the outer product on tile `t`, overlapping HBM latency with FMA and cutting barriers from 2 to 1 per tile. |
-| **K7** | `k7_mfma_fp16` | FP32 VALU hardware ceiling | Replaces scalar FMAs with CDNA3 hardware Matrix Cores (`__builtin_amdgcn_mfma_f32_16x16x16f16`, FP16 inputs + FP32 accumulation), jumping from the FP32 vector ceiling (~163 TFLOPS) toward the FP16 Matrix Core ceiling (~1,307 TFLOPS). |
+| **v0** | `cpu_v0_naive` (`i-j-k`) | Baseline | Column-wise traversal of $B$ (stride $N$) triggers L1/L2 cache misses on nearly every load (2.7 GFLOPS at $N=1024$). |
+| **v1** | `cpu_v1_ikj` | Strided memory access | Reordering loops to `i-k-j` makes $B[k, :]$ and $C[i, :]$ contiguous, enabling hardware prefetching and compiler auto-vectorization (12× faster). |
+| **v2** | `cpu_v2_mt` | Single-core limit | Parallelizes outer row loop across all 10 Arm64 cores. Fast at $N=1024$ (165 GFLOPS), but drops **-45%** at $N=4096$ (91 GFLOPS) when $B$ (64 MB) spills out of L2 cache. |
+| **v3** | `cpu_v3_tiled` | L2 cache capacity | Splits loops into `64×64×64` blocks, though without packing or register blocking it barely improves over `v2_mt`. |
+| **v4** | `cpu_v4_neon` | Cache thrashing & register reuse | **BLIS-style `MC=64, KC=256, NC=256` blocking + contiguous `NR=8` packing of $B$ + hand-written Arm64 NEON `4×8` micro-kernel** (8 vector accumulators in `v0–v7`). Reaches **288.6 GFLOPS** at $N=4096$ (3.2× over `v2_mt`). |
+| **Ref** | `cpu_blas` | Pure SIMD ceiling | Apple Accelerate dispatches to Apple's dedicated **AMX/SME matrix unit** (1,724 GFLOPS). |
 
 ---
 
-## Part 2 — Numerical & Experimental Details Worth Knowing
+## 2. NVIDIA CUDA Progression (`src/cuda/`)
 
-- **Row-major `rocBLAS` without transposing:** `rocBLAS` assumes column-major storage. Since $C = A \cdot B \iff C^T = B^T \cdot A^T$, and a row-major buffer *is* already its column-major transpose, calling `rocblas_sgemm(..., dB, N, dA, N, ..., dC, N)` computes row-major $A \cdot B$ directly at zero extra cost.
-- **Why FP16 uses bounded `[-1, 1]` init instead of Metz init:** The Metz deterministic formula `B[i][j] = 1e-4 * i * N` reaches ~1,677 at $N = 4096$, so dot products exceed $10^7$ and instantly overflow FP16's maximum finite value (`65,504`). We keep exact Metz init for FP32/FP64 parity and use deterministic uniform `[-1, 1]` for FP16 Matrix Core benchmarks.
-- **Steady-state vs Metz end-to-end timing:** Metz measured `H2D + Kernel + D2H` via host timers. On a fast datacenter GPU (MI300X), a 4096×4096 FP16 kernel takes less than **0.3 ms** while copying 192 MB over PCIe takes several milliseconds. We therefore report both steady-state `hipEventRecord` kernel time and optional `--metz-mode` end-to-end bandwidth.
+| Step | Kernel | Bottleneck Removed | Mechanism |
+| :--- | :--- | :--- | :--- |
+| **K0 (vert.)** | `cuda_k0_vertical` | Coalescence anti-pattern | Swapping `row` and `col` forces each 32-thread warp to read 32 separate rows of $A$ (stride $N$) — measured **18× slower** on RTX 2080 Ti (17.8 vs 323.8 GFLOPS). |
+| **K0** | `cuda_k0_1d` | Memory coalescence | Horizontal 1D blocks keep `B[k, col]` reads and `C[row, col]` writes coalesced, while `A[row, k]` broadcasts across the warp. Performance climbs until `BSX = 32` (one full warp), then plateaus (2.36 TFLOPS on RTX 5080). |
+| **K1** | `cuda_k1_2d` | L1 cache locality | 2D blocks (`64×8` keeps `blockDim.x >= 32` for full warp coalescence) share rows of $A$ and columns of $B$ inside L1 (3.84 TFLOPS on RTX 5080, 1.6× over K0). |
+| **K3** | `cuda_k3_shared` | Global VRAM traffic | Loads `TILE×TILE` sub-matrices into fast on-chip Shared Memory, cutting global reads by `TILE×`. Zero-padded boundary checks keep all threads hitting `__syncthreads()` safely on arbitrary sizes (`1025`, `4097`). On RTX 5080, **`16×16` (5.06 TFLOPS) beats `32×32` (4.53 TFLOPS)** because 6 smaller blocks fit per SM instead of 1, hiding barrier stalls. |
+| **cuBLAS FP32** | `cuda_cublas_fp32` | Hand-tuned register tiling & pipelining | Vendor `cublasSgemm` uses multi-level register tiling, vectorized loads, and software pipelining to approach the FP32 CUDA Core hardware roof. |
+| **cuBLAS FP16 TC** | `cuda_cublas_fp16_tc` | FP32 scalar FMA ceiling | `cublasGemmEx` (`CUDA_R_16F` inputs, `CUBLAS_COMPUTE_32F` accumulation, `CUBLAS_GEMM_DEFAULT_TENSOR_OP`) unlocks dedicated **Tensor Cores**, jumping far beyond the FP32 peak. |
+
+---
+
+## 3. Practical Engineering Details
+
+- **Row-major `cuBLAS` with zero transpose:** `cuBLAS` uses column-major storage. Since $C = A \cdot B \iff C^T = B^T \cdot A^T$, and a row-major buffer *is* already its transposed column-major view, calling `cublasSgemm(..., dB, N, dA, N, ..., dC, N)` computes row-major $A \cdot B$ directly.
+- **Why FP16 uses bounded `[-1, 1]` initialization:** The deterministic FP32 init (`B[i][j] = 1e-4 * i * N`) grows up to ~1,677 at $N = 4096$, so dot products exceed $10^7$ and immediately overflow FP16's maximum finite value (`65,504`). We therefore validate FP16 Tensor Cores on deterministic uniform `[-1, 1]` matrices using relative L2 error ($\|C - C_{\text{ref}}\|_2 / \|C_{\text{ref}}\|_2 < 10^{-2}$).
+- **Steady-state vs end-to-end PCIe timing (`--e2e`):** On fast GPUs, `cublasGemmEx` at $N = 4096$ completes in a few milliseconds, which is comparable to copying 192 MB over PCIe. Reporting both steady-state `cudaEventRecord` kernel time and pinned H2D + Kernel + D2H transfer bandwidth separates compute performance from host-device overhead.
