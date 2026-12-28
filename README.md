@@ -8,7 +8,7 @@
 A clean, readable **C++20 + CUDA** benchmark lab optimizing dense matrix multiplication ($C = A \times B$, row-major, $N = 4096$) across **Arm64 CPUs** and **NVIDIA GPUs** under one unified validation and timing protocol:
 
 - **CPU (Arm64 / Armv9):** Apple M4 (10 cores) — from naive `i-j-k` to a hand-written **Arm64 NEON `4×8` packed micro-kernel** vs Apple Accelerate / OpenBLAS.
-- **GPU (NVIDIA CUDA & cuBLAS):** Hand-written CUDA kernels (`K0` 1D + vertical coalescence collapse, `K1` 2D blocks, `K3` shared memory with zero-padded boundary handling) compared against **`cuBLAS` FP32** and **`cuBLAS` FP16 Tensor Cores**, across **NVIDIA L4 (Ada Lovelace `sm_89`)**, **RTX 5080 (Blackwell `sm_120`)**, and **RTX 2080 Ti (Turing `sm_75`)**.
+- **GPU (NVIDIA CUDA & cuBLAS):** Hand-written CUDA kernels (`K0` 1D + vertical coalescence collapse, `K1` 2D blocks, `K3` shared memory with zero-padded boundary handling) compared against **`cuBLAS` FP32** and **`cuBLAS` FP16 Tensor Cores**, across **NVIDIA A100 (Ampere `sm_80`, HBM2e)**, **RTX 5080 (Blackwell `sm_120`)**, and **RTX 2080 Ti (Turing `sm_75`)**.
 
 ![Cross-Architecture GEMM Summary](figures/linkedin_gemm_summary.png)
 
@@ -48,17 +48,17 @@ A clean, readable **C++20 + CUDA** benchmark lab optimizing dense matrix multipl
 
 ---
 
-### 3. GPU — NVIDIA L4 (Ada Lovelace `sm_89`) — Hand-Written CUDA vs cuBLAS & Tensor Cores
+### 3. GPU — NVIDIA A100 (Ampere Datacenter `sm_80`, HBM2e) — CUDA vs cuBLAS & Tensor Cores
 
-Run the exact same kernels + vendor libraries (`cublasSgemm` FP32 & `cublasGemmEx` FP16 Tensor Cores) on an **NVIDIA L4** (e.g. Google Colab L4 runtime) with one command:
+Run the exact same kernels + vendor libraries (`cublasSgemm` FP32 & `cublasGemmEx` FP16 Tensor Cores — up to 312 TFLOPS dense peak) on an **NVIDIA A100** (e.g. Google Colab A100 runtime) with one command:
 
 ```bash
-./scripts/run_cuda_l4.sh
+./scripts/run_cuda_a100.sh
 python3 analysis/plot_benchmarks.py
 python3 analysis/plot_roofline.py
 ```
 
-This generates `results/nvidia_l4/l4_ada_4096.csv`, `figures/l4_cuda_progression.png`, `figures/nvidia_cross_gen.png` (Ada Lovelace vs Blackwell), and `figures/roofline_l4.png`.
+This generates `results/nvidia_a100/a100_ampere_4096.csv`, `figures/a100_cuda_progression.png`, `figures/nvidia_cross_gen.png` (Ampere Datacenter vs Blackwell), and `figures/roofline_a100.png`.
 
 ---
 
@@ -71,11 +71,11 @@ make cpu
 ./scripts/run_cpu_bench.sh                     # Full N=1024 and N=4096 suite
 ```
 
-### GPU (NVIDIA CUDA — L4 `sm_89` or any CUDA GPU via `ARCH=sm_XX`)
+### GPU (NVIDIA CUDA — A100 `sm_80` or any CUDA GPU via `ARCH=sm_XX`)
 ```bash
-make cuda ARCH=sm_89
+make cuda ARCH=sm_80
 ./build/gemm_cuda --target cuda --size 1025 --runs 1
-./build/gemm_cuda --target cuda --size 4096 --runs 5 --csv results/nvidia_l4/l4_ada_4096.csv
+./build/gemm_cuda --target cuda --size 4096 --runs 5 --csv results/nvidia_a100/a100_ampere_4096.csv
 ```
 
 ---
