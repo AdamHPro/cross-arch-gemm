@@ -1,8 +1,8 @@
 """
 Generate clean benchmark figures from CSV results in results/.
 Works immediately with local Apple M4 + NVIDIA RTX CSVs, and automatically
-generates NVIDIA A100 progression and cross-generation GPU comparison charts
-once results/nvidia_a100/a100_ampere_4096.csv is added from Colab.
+generates NVIDIA L4 progression and 3-generation GPU comparison charts once
+results/nvidia_l4/l4_ada_4096.csv is added from Colab.
 """
 
 import csv
@@ -131,8 +131,8 @@ def plot_nvidia_rtx():
     plt.close()
 
 
-def plot_nvidia_a100():
-    rows = load_csv("results/nvidia_a100/a100_ampere_4096.csv")
+def plot_nvidia_l4():
+    rows = load_csv("results/nvidia_l4/l4_ada_4096.csv")
     if not rows:
         return
 
@@ -171,20 +171,20 @@ def plot_nvidia_a100():
                 f"{v:.2f} TF", ha="center", va="bottom", fontsize=9, fontweight="bold")
 
     ax.set_ylabel("Kernel Performance (TFLOPS)")
-    ax.set_title("NVIDIA A100 (Ampere, sm_80, HBM2e) — Hand-Written CUDA vs cuBLAS & Tensor Cores (N=4096)")
+    ax.set_title("NVIDIA L4 (Ada Lovelace, sm_89) — Hand-Written CUDA vs cuBLAS & Tensor Cores (N=4096)")
     ax.set_ylim(0, max(vals) * 1.22)
     plt.tight_layout()
-    plt.savefig(os.path.join(FIG_DIR, "a100_cuda_progression.png"), dpi=160)
+    plt.savefig(os.path.join(FIG_DIR, "l4_cuda_progression.png"), dpi=160)
     plt.close()
 
 
 def plot_nvidia_cross_gen():
-    rows_a100 = load_csv("results/nvidia_a100/a100_ampere_4096.csv")
+    rows_l4 = load_csv("results/nvidia_l4/l4_ada_4096.csv")
     rows_5080 = load_csv("results/nvidia_rtx/rtx5080_blackwell_fp32_4096.csv")
-    if not rows_a100 or not rows_5080:
+    if not rows_l4 or not rows_5080:
         return
 
-    a100 = {r["kernel"]: float(r["gflops_kernel"]) / 1000.0 for r in rows_a100}
+    l4 = {r["kernel"]: float(r["gflops_kernel"]) / 1000.0 for r in rows_l4}
     r5 = {}
     for r in rows_5080:
         k = r["kernel"]
@@ -193,11 +193,11 @@ def plot_nvidia_cross_gen():
             r5[k] = tf
 
     stages = ["K0 1D (1024x1)", "K1 2D (64x8)", "K3 Shared (32x32)", "K3 Shared (16x16)"]
-    v_a100 = [
-        a100.get("cuda_k0_1d_1024", 0),
-        a100.get("cuda_k1_2d_64x8", 0),
-        a100.get("cuda_k3_shared_32x32", 0),
-        a100.get("cuda_k3_shared_16x16", 0),
+    v_l4 = [
+        l4.get("cuda_k0_1d_1024", 0),
+        l4.get("cuda_k1_2d_64x8", 0),
+        l4.get("cuda_k3_shared_32x32", 0),
+        l4.get("cuda_k3_shared_16x16", 0),
     ]
     v_5080 = [
         r5.get("k0_1d", 0),
@@ -211,7 +211,7 @@ def plot_nvidia_cross_gen():
     x = np.arange(len(stages))
     w = 0.35
     fig, ax = plt.subplots(figsize=(9.0, 4.6))
-    b1 = ax.bar(x - w / 2, v_a100, w, label="NVIDIA A100 (Ampere, sm_80, HBM2e)", color="#38BDF8")
+    b1 = ax.bar(x - w / 2, v_l4, w, label="NVIDIA L4 (Ada Lovelace, sm_89)", color="#38BDF8")
     b2 = ax.bar(x + w / 2, v_5080, w, label="NVIDIA RTX 5080 (Blackwell, sm_120)", color="#16A34A")
 
     for bars in (b1, b2):
@@ -221,10 +221,10 @@ def plot_nvidia_cross_gen():
                     ha="center", va="bottom", fontsize=9, fontweight="bold")
 
     ax.set_ylabel("Kernel Performance (TFLOPS, FP32)")
-    ax.set_title("Cross-Generation CUDA Scaling: Ampere Datacenter (A100) vs Blackwell (RTX 5080), N=4096")
+    ax.set_title("Cross-Generation CUDA Scaling: Ada Lovelace (L4) vs Blackwell (RTX 5080), N=4096")
     ax.set_xticks(x)
     ax.set_xticklabels(stages)
-    ax.set_ylim(0, max(v_a100 + v_5080) * 1.25)
+    ax.set_ylim(0, max(v_l4 + v_5080) * 1.25)
     ax.legend()
     plt.tight_layout()
     plt.savefig(os.path.join(FIG_DIR, "nvidia_cross_gen.png"), dpi=160)
@@ -236,12 +236,12 @@ def plot_linkedin_banner():
     Create a single 1x2 landscape visual (1.91:1 LinkedIn Featured ratio) combining:
       - Left:  Apple M4 (Arm64) CPU GEMM optimization (N=1024 vs N=4096)
       - Right: NVIDIA CUDA GPU results (RTX 5080 Blackwell + RTX 2080 Ti coalescence,
-               or NVIDIA A100 + Tensor Cores once a100_ampere_4096.csv is available)
+               or NVIDIA L4 + Tensor Cores if l4_ada_4096.csv is available)
     """
     rows_m4 = load_csv("results/apple_m4_arm64/m4_arm64_fp32.csv")
     rows_5080 = load_csv("results/nvidia_rtx/rtx5080_blackwell_fp32_4096.csv")
     rows_2080 = load_csv("results/nvidia_rtx/rtx2080ti_turing_fp32_4096.csv")
-    rows_a100 = load_csv("results/nvidia_a100/a100_ampere_4096.csv")
+    rows_l4 = load_csv("results/nvidia_l4/l4_ada_4096.csv")
     if not rows_m4 or not rows_5080 or not rows_2080:
         return
 
@@ -257,7 +257,7 @@ def plot_linkedin_banner():
                    if r["kernel"] == "k0_1d_horizontal" and int(r["block_x"]) == 1024)
     c_vert = next(float(r["gflops_kernel"]) for r in rows_2080
                   if r["kernel"] == "k0_1d_vertical" and int(r["block_x"]) == 1024)
-    a100_map = {r["kernel"]: float(r["gflops_kernel"]) / 1000.0 for r in rows_a100}
+    l4_map = {r["kernel"]: float(r["gflops_kernel"]) / 1000.0 for r in rows_l4}
 
     fig = plt.figure(figsize=(13.37, 7.0), facecolor="#FFFFFF")
     gs = fig.add_gridspec(1, 2, wspace=0.20, left=0.065, right=0.97, top=0.80, bottom=0.17)
@@ -266,8 +266,8 @@ def plot_linkedin_banner():
 
     subtitle = (
         "Measured GEMM (N = 4096, 137.4 GFLOPs) across Apple M4 Arm64 NEON & NVIDIA CUDA GPUs"
-        + (f"  |  A100 cuBLAS FP16 TC: {a100_map['cuda_cublas_fp16_tc']:.1f} TFLOPS"
-           if "cuda_cublas_fp16_tc" in a100_map else "  |  cuBLAS FP32 & Tensor Cores FP16")
+        + (f"  |  L4 cuBLAS FP16 TC: {l4_map['cuda_cublas_fp16_tc']:.1f} TFLOPS"
+           if "cuda_cublas_fp16_tc" in l4_map else "  |  cuBLAS FP32 & Tensor Cores FP16")
     )
     fig.text(0.065, 0.935, "Cross-Architecture Dense GEMM Optimization (C++20 · Arm64 NEON · CUDA · cuBLAS)",
              fontsize=15.0, fontweight="bold", color="#0F172A")
@@ -315,21 +315,20 @@ def plot_linkedin_banner():
                 bbox=dict(boxstyle="round,pad=0.45", facecolor="#F8FAFC", edgecolor="#CBD5E1"))
 
     # ---------------- RIGHT PANEL: NVIDIA CUDA GPUs ----------------
-    if "cuda_cublas_fp16_tc" in a100_map:
+    if "cuda_cublas_fp16_tc" in l4_map:
         gpu_labels = [
-            "K0 1D\n(A100)",
-            "K1 2D\n(A100)",
-            "K3 Shared\n(A100)",
-            "cuBLAS\nFP32",
+            "K0 1D\n(L4)",
+            "K1 2D\n(L4)",
+            "K3 Shared\n(L4 16x16)",
+            "cuBLAS\nFP32 (L4)",
             "cuBLAS\nFP16 TC",
         ]
-        k3_best = max(a100_map.get("cuda_k3_shared_16x16", 0), a100_map.get("cuda_k3_shared_32x32", 0))
         gpu_vals_tf = [
-            a100_map.get("cuda_k0_1d_1024", 0),
-            a100_map.get("cuda_k1_2d_64x8", 0),
-            k3_best,
-            a100_map.get("cuda_cublas_fp32", 0),
-            a100_map.get("cuda_cublas_fp16_tc", 0),
+            l4_map.get("cuda_k0_1d_1024", 0),
+            l4_map.get("cuda_k1_2d_64x8", 0),
+            l4_map.get("cuda_k3_shared_16x16", 0),
+            l4_map.get("cuda_cublas_fp32", 0),
+            l4_map.get("cuda_cublas_fp16_tc", 0),
         ]
         gpu_colors = ["#86EFAC", "#4ADE80", "#16A34A", "#0EA5E9", "#7C3AED"]
         x_g = np.arange(len(gpu_labels))
@@ -337,18 +336,18 @@ def plot_linkedin_banner():
         for bar, v in zip(bars_g, gpu_vals_tf):
             ax_gpu.text(bar.get_x() + bar.get_width() / 2, v + max(gpu_vals_tf) * 0.02,
                         f"{v:.1f} TF", ha="center", va="bottom", fontsize=9, fontweight="bold", color="#0F172A")
-        ax_gpu.set_title("GPU — NVIDIA A100 Ampere (CUDA + cuBLAS, HBM2e, N=4096)",
+        ax_gpu.set_title("GPU — NVIDIA L4 Ada Lovelace (CUDA + cuBLAS, N=4096)",
                          fontsize=12, fontweight="bold", color="#0F172A", pad=10, loc="left")
         ax_gpu.set_ylabel("Kernel Performance (TFLOPS)", fontsize=10.5, color="#334155")
         ax_gpu.set_xticks(x_g)
         ax_gpu.set_xticklabels(gpu_labels, fontsize=9)
         ax_gpu.set_ylim(0, max(gpu_vals_tf) * 1.25)
 
-        a100_note = (
+        l4_note = (
             f"RTX 5080 Blackwell K3 (16x16): {r5080[('k3_shm_zero_pad', 16, 16)]/1000:.2f} TF\n"
             f"RTX 2080 Ti coalescence drop: {c_horiz:.0f} -> {c_vert:.0f} GF (18x)"
         )
-        ax_gpu.text(0.03, 0.94, a100_note, transform=ax_gpu.transAxes, va="top", fontsize=8.5,
+        ax_gpu.text(0.03, 0.94, l4_note, transform=ax_gpu.transAxes, va="top", fontsize=8.5,
                     color="#1E293B",
                     bbox=dict(boxstyle="round,pad=0.45", facecolor="#F8FAFC", edgecolor="#CBD5E1"))
     else:
@@ -415,7 +414,7 @@ def plot_linkedin_banner():
 if __name__ == "__main__":
     plot_cpu_m4()
     plot_nvidia_rtx()
-    plot_nvidia_a100()
+    plot_nvidia_l4()
     plot_nvidia_cross_gen()
     plot_linkedin_banner()
     print(f"Charts generated in {FIG_DIR}/")

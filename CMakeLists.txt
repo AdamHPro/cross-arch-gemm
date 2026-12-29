@@ -51,7 +51,7 @@ if(ENABLE_CUDA)
     set_target_properties(gemm_cuda PROPERTIES
         CUDA_STANDARD 20
         CUDA_STANDARD_REQUIRED ON
-        CUDA_ARCHITECTURES "80"
+        CUDA_ARCHITECTURES "89"
     )
     target_link_libraries(gemm_cuda PRIVATE CUDA::cublas pthread)
 endif()
