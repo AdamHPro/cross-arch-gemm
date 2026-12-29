@@ -1,0 +1,5 @@
+device,kernel,precision,size,time_kernel_s,gflops_kernel,time_total_s,gflops_total,transfer_bw_gbs,max_rel_err,passed
+NVIDIA_L4,cuda_k0_1d_1024,fp32,4096,0.218098,630.17,0.234168,586.92,12.53,-1.000e+00,1
+NVIDIA_L4,cuda_k1_2d_64x8,fp32,4096,0.109832,1251.36,0.125898,1091.67,12.53,-1.000e+00,1
+NVIDIA_L4,cuda_k3_shared_16x16,fp32,4096,0.093231,1474.17,0.109294,1257.52,12.53,-1.000e+00,1
+NVIDIA_L4,cuda_cublas_fp32,fp32,4096,0.007443,18466.07,0.023516,5844.53,12.53,-1.000e+00,1
