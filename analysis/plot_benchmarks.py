@@ -138,41 +138,46 @@ def plot_nvidia_l4():
 
     by_k = {r["kernel"]: float(r["gflops_kernel"]) / 1000.0 for r in rows}
 
-    order = [
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.2, 4.6), gridspec_kw={"width_ratios": [1.35, 1.0]})
+
+    # Left: Hand-written CUDA FP32 progression (clearly visible on linear scale)
+    left_order = [
         ("cuda_k0_vertical_1024", "K0 Vert.\n(strided)"),
         ("cuda_k0_1d_1024",       "K0 1D\n(1024x1)"),
-        ("cuda_k1_2d_64x8",       "K1 2D\n(64x8)"),
-        ("cuda_k3_shared_32x32",  "K3 Shared\n(32x32)"),
+        ("cuda_k1_2d_32x32",      "K1 2D\n(32x32)"),
         ("cuda_k3_shared_16x16",  "K3 Shared\n(16x16)"),
-        ("cuda_cublas_fp32",      "cuBLAS\nFP32"),
-        ("cuda_cublas_fp16_tc",   "cuBLAS\nFP16 TC"),
+        ("cuda_k3_shared_32x32",  "K3 Shared\n(32x32)"),
     ]
-    present = [(k, lbl, by_k[k]) for k, lbl in order if k in by_k]
-    if not present:
-        return
+    l_labels = [lbl for k, lbl in left_order if k in by_k]
+    l_vals = [by_k[k] for k, _ in left_order if k in by_k]
+    l_colors = ["#EF4444", "#86EFAC", "#4ADE80", "#22C55E", "#15803D"][:len(l_vals)]
 
-    labels = [lbl for _, lbl, _ in present]
-    vals = [v for _, _, v in present]
-    colors = []
-    for k, _, _ in present:
-        if "vertical" in k:
-            colors.append("#EF4444")
-        elif "fp16" in k:
-            colors.append("#7C3AED")
-        elif "cublas" in k:
-            colors.append("#0EA5E9")
-        else:
-            colors.append("#16A34A")
+    bars1 = ax1.bar(l_labels, l_vals, color=l_colors, width=0.56)
+    for bar, v in zip(bars1, l_vals):
+        ax1.text(bar.get_x() + bar.get_width() / 2, v + 0.05, f"{v:.2f} TF",
+                 ha="center", va="bottom", fontsize=9, fontweight="bold")
+    ax1.set_ylabel("Kernel Performance (TFLOPS, FP32)")
+    ax1.set_title("Hand-Written CUDA Kernels on NVIDIA L4 (N=4096)\n32x32 beats 16x16 (+11%) on 300 GB/s GDDR6")
+    ax1.set_ylim(0, max(l_vals) * 1.25)
 
-    fig, ax = plt.subplots(figsize=(10.5, 4.8))
-    bars = ax.bar(labels, vals, color=colors, width=0.58)
-    for bar, v in zip(bars, vals):
-        ax.text(bar.get_x() + bar.get_width() / 2, v + max(vals) * 0.02,
-                f"{v:.2f} TF", ha="center", va="bottom", fontsize=9, fontweight="bold")
+    # Right: Hand-written K3 vs cuBLAS FP32 vs cuBLAS FP16 Tensor Cores
+    right_order = [
+        ("cuda_k3_shared_32x32", "K3 Shared\n(best custom)"),
+        ("cuda_cublas_fp32",     "cuBLAS\nFP32"),
+        ("cuda_cublas_fp16_tc",  "cuBLAS\nFP16 TC"),
+    ]
+    r_labels = [lbl for k, lbl in right_order if k in by_k]
+    r_vals = [by_k[k] for k, _ in right_order if k in by_k]
+    r_colors = ["#15803D", "#0EA5E9", "#7C3AED"][:len(r_vals)]
 
-    ax.set_ylabel("Kernel Performance (TFLOPS)")
-    ax.set_title("NVIDIA L4 (Ada Lovelace, sm_89) — Hand-Written CUDA vs cuBLAS & Tensor Cores (N=4096)")
-    ax.set_ylim(0, max(vals) * 1.22)
+    bars2 = ax2.bar(r_labels, r_vals, color=r_colors, width=0.52)
+    for bar, v in zip(bars2, r_vals):
+        ax2.text(bar.get_x() + bar.get_width() / 2, v + max(r_vals) * 0.025, f"{v:.2f} TF",
+                 ha="center", va="bottom", fontsize=9.5, fontweight="bold")
+    ax2.set_ylabel("Kernel Performance (TFLOPS)")
+    ax2.set_title("Custom Shared Memory vs cuBLAS & Tensor Cores\n9.5x (FP32) and 38.7x (FP16 TC) over K3")
+    ax2.set_ylim(0, max(r_vals) * 1.22)
+
     plt.tight_layout()
     plt.savefig(os.path.join(FIG_DIR, "l4_cuda_progression.png"), dpi=160)
     plt.close()
@@ -318,36 +323,41 @@ def plot_linkedin_banner():
     if "cuda_cublas_fp16_tc" in l4_map:
         gpu_labels = [
             "K0 1D\n(L4)",
-            "K1 2D\n(L4)",
-            "K3 Shared\n(L4 16x16)",
+            "K1 2D\n(L4 32x32)",
+            "K3 Shared\n(L4 32x32)",
             "cuBLAS\nFP32 (L4)",
             "cuBLAS\nFP16 TC",
         ]
         gpu_vals_tf = [
             l4_map.get("cuda_k0_1d_1024", 0),
-            l4_map.get("cuda_k1_2d_64x8", 0),
-            l4_map.get("cuda_k3_shared_16x16", 0),
+            l4_map.get("cuda_k1_2d_32x32", 0),
+            l4_map.get("cuda_k3_shared_32x32", 0),
             l4_map.get("cuda_cublas_fp32", 0),
             l4_map.get("cuda_cublas_fp16_tc", 0),
         ]
         gpu_colors = ["#86EFAC", "#4ADE80", "#16A34A", "#0EA5E9", "#7C3AED"]
         x_g = np.arange(len(gpu_labels))
         bars_g = ax_gpu.bar(x_g, gpu_vals_tf, width=0.55, color=gpu_colors)
+        ax_gpu.set_yscale("log")
+        ax_gpu.set_ylim(0.25, 220)
+        ax_gpu.set_yticks([0.5, 1, 2, 5, 10, 20, 50, 100])
+        ax_gpu.set_yticklabels(["0.5", "1", "2", "5", "10", "20", "50", "100"])
         for bar, v in zip(bars_g, gpu_vals_tf):
-            ax_gpu.text(bar.get_x() + bar.get_width() / 2, v + max(gpu_vals_tf) * 0.02,
-                        f"{v:.1f} TF", ha="center", va="bottom", fontsize=9, fontweight="bold", color="#0F172A")
+            ax_gpu.text(bar.get_x() + bar.get_width() / 2, v * 1.14,
+                        f"{v:.2f} TF" if v < 10 else f"{v:.1f} TF",
+                        ha="center", va="bottom", fontsize=9, fontweight="bold", color="#0F172A")
         ax_gpu.set_title("GPU — NVIDIA L4 Ada Lovelace (CUDA + cuBLAS, N=4096)",
                          fontsize=12, fontweight="bold", color="#0F172A", pad=10, loc="left")
-        ax_gpu.set_ylabel("Kernel Performance (TFLOPS)", fontsize=10.5, color="#334155")
+        ax_gpu.set_ylabel("Kernel Performance (TFLOPS, log scale)", fontsize=10.5, color="#334155")
         ax_gpu.set_xticks(x_g)
         ax_gpu.set_xticklabels(gpu_labels, fontsize=9)
-        ax_gpu.set_ylim(0, max(gpu_vals_tf) * 1.25)
 
         l4_note = (
+            f"L4 Tensor Cores: 74.8 TF (4.1x cuBLAS FP32, 39x K3)\n"
             f"RTX 5080 Blackwell K3 (16x16): {r5080[('k3_shm_zero_pad', 16, 16)]/1000:.2f} TF\n"
             f"RTX 2080 Ti coalescence drop: {c_horiz:.0f} -> {c_vert:.0f} GF (18x)"
         )
-        ax_gpu.text(0.03, 0.94, l4_note, transform=ax_gpu.transAxes, va="top", fontsize=8.5,
+        ax_gpu.text(0.03, 0.96, l4_note, transform=ax_gpu.transAxes, va="top", fontsize=8.3,
                     color="#1E293B",
                     bbox=dict(boxstyle="round,pad=0.45", facecolor="#F8FAFC", edgecolor="#CBD5E1"))
     else:
