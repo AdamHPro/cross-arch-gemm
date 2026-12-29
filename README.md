@@ -5,10 +5,10 @@
 ![Arm64 NEON](https://img.shields.io/badge/CPU-Arm64%20NEON-0091BD)
 ![NVIDIA CUDA](https://img.shields.io/badge/GPU-NVIDIA%20CUDA%20%2F%20cuBLAS-76B900)
 
-A clean, readable **C++20 + CUDA** benchmark lab optimizing dense matrix multiplication ($C = A \times B$, row-major, $N = 4096$) across **Arm64 CPUs** and **NVIDIA GPUs** under one unified validation and timing protocol:
+A clean, self-contained **C++20 + CUDA** benchmark lab optimizing dense matrix multiplication ($C = A \times B$, row-major, $N = 4096$) across **Arm64 CPUs** and **three generations of NVIDIA GPUs** under one unified validation and timing protocol:
 
-- **CPU (Arm64 / Armv9):** Apple M4 (10 cores) — from naive `i-j-k` to a hand-written **Arm64 NEON `4×8` packed micro-kernel** vs Apple Accelerate / OpenBLAS.
-- **GPU (NVIDIA CUDA & cuBLAS):** Hand-written CUDA kernels (`K0` 1D + vertical coalescence collapse, `K1` 2D blocks, `K3` shared memory with zero-padded boundary handling) compared against **`cuBLAS` FP32** and **`cuBLAS` FP16 Tensor Cores**, across **NVIDIA L4 (Ada Lovelace `sm_89`)**, **RTX 5080 (Blackwell `sm_120`)**, and **RTX 2080 Ti (Turing `sm_75`)**.
+- **CPU (Arm64 / Armv9):** Apple M4 (10 cores) — from naive `i-j-k` (**2.7 GFLOPS**) to a hand-written **Arm64 NEON `4×8` packed micro-kernel (288.6 GFLOPS)** vs Apple Accelerate AMX/SME (**1,724 GFLOPS**).
+- **GPU (NVIDIA CUDA & cuBLAS):** Hand-written CUDA kernels (`K0` 1D + vertical coalescence collapse, `K1` 2D blocks, `K3` shared memory with zero-padded boundary handling) compared against **`cuBLAS` FP32 (18.45 TFLOPS)** and **`cuBLAS` FP16 Tensor Cores (74.78 TFLOPS)** across **NVIDIA L4 (Ada Lovelace `sm_89`)**, **RTX 5080 (Blackwell `sm_120`)**, and **RTX 2080 Ti (Turing `sm_75`)**.
 
 ![Cross-Architecture GEMM Summary](figures/linkedin_gemm_summary.png)
 
@@ -33,32 +33,44 @@ A clean, readable **C++20 + CUDA** benchmark lab optimizing dense matrix multipl
 
 ---
 
-### 2. GPU — NVIDIA CUDA Baselines (RTX 5080 Blackwell & RTX 2080 Ti Turing, $N = 4096$, FP32)
+### 2. GPU — NVIDIA L4 (Ada Lovelace `sm_89`, $N = 4096$)
 
-| Device | Kernel | Best Block | Kernel GFLOPS | Total GFLOPS (incl. PCIe) | Key Observation |
-| :--- | :--- | :---: | :---: | :---: | :--- |
-| RTX 2080 Ti | `k0_1d_vertical` | `1024×1` | 17.8 | — | Non-coalesced $A$ + L1 thrashing (**18× slower**) |
-| RTX 2080 Ti | `k0_1d_horizontal` | `1024×1` | 323.8 | 301.3 | 7.9× vs Xeon 8-thread OpenMP (40.8 GFLOPS) |
-| RTX 5080 | `k0_1d` | `1024×1` | 2,364.6 | 2,083.8 | Full warp plateau begins at `BSX = 32` |
-| RTX 5080 | `k1_2d` | `64×8` | 3,835.8 | 3,160.2 | 1.6× over `k0` via L1 cache reuse |
-| RTX 5080 | `k3_shm_zero_pad` | `32×32` | 4,526.5 | 3,582.9 | Only 1 block/SM (1,024 threads) stalls on `__syncthreads()` |
-| RTX 5080 | `k3_shm_zero_pad` | `16×16` | **5,056.4** | 3,925.3 | Higher SM occupancy (6 blocks/SM) beats `32×32` (+11.7%) |
+All kernels passed numerical validation on $N \in \{1024, 1025, 4096, 4097\}$ (`0.00e+00` relative error for FP32, `2.61e-4` L2 relative error for FP16 Tensor Cores):
 
-![NVIDIA RTX CUDA Baselines](figures/nvidia_rtx_baselines.png)
+| Kernel | Precision | Kernel Time | Kernel Perf | Speedup vs `K0` | End-to-End (incl. PCIe) | Error |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `cuda_k0_vertical_1024` | FP32 | 904.2 ms | 152.0 GFLOPS | 0.22× (**4.5× slower**) | — | `0.00e+00` |
+| `cuda_k0_1d_1024` | FP32 | 200.9 ms | 684.0 GFLOPS | 1.0× | 586.9 GFLOPS | `0.00e+00` |
+| `cuda_k1_2d_32x32` | FP32 | 101.0 ms | 1,360.7 GFLOPS | 2.0× | 1,091.7 GFLOPS (`64×8`) | `0.00e+00` |
+| `cuda_k3_shared_16x16` | FP32 | 79.1 ms | 1,737.3 GFLOPS | 2.5× | 1,257.5 GFLOPS | `0.00e+00` |
+| `cuda_k3_shared_32x32` | FP32 | 71.1 ms | **1,933.2 GFLOPS** | **2.8×** | — | `0.00e+00` |
+| **`cuda_cublas_fp32`** | **FP32** | **7.45 ms** | **18.45 TFLOPS** | **27.0×** | **5.84 TFLOPS** | `0.00e+00` |
+| **`cuda_cublas_fp16_tc`** | **FP16→FP32** | **1.84 ms** | **74.78 TFLOPS** | **109.3×** | — | `2.61e-04` |
+
+![NVIDIA L4 CUDA Progression](figures/l4_cuda_progression.png)
+
+![NVIDIA L4 Hierarchical Roofline](figures/roofline_l4.png)
+
+> **Three key takeaways from the L4 measurements:**
+> 1. **Shared memory is only the beginning:** `K3` reaches **1.93 TFLOPS** (~10.5% of `cuBLAS` FP32). Reaching **18.45 TFLOPS** requires multi-level register tiling and software pipelining (`cuBLAS`), and **Tensor Cores** jump another **4.05×** to **74.78 TFLOPS** (**1.84 ms**).
+> 2. **Ada's 48 MB L2 cache shows up on the Roofline:** `K0` and `K1` exceed the raw 300 GB/s GDDR6 slope because Ada Lovelace's large 48 MB L2 cache absorbs a significant share of matrix reads.
+> 3. **PCIe becomes the real bottleneck once compute is fast:** Transferring 192 MB (`A, B, C`) over pinned PCIe takes **16.1 ms** (12.53 GB/s). For `K0` (218 ms) that is negligible, but for `cuBLAS` FP32 (7.44 ms) PCIe accounts for **68% of total runtime**, cutting effective end-to-end throughput from **18.47 → 5.84 TFLOPS**.
 
 ---
 
-### 3. GPU — NVIDIA L4 (Ada Lovelace `sm_89`) — Hand-Written CUDA vs cuBLAS & Tensor Cores
+### 3. Cross-Generation GPU Comparison — Ada Lovelace (L4) vs Blackwell (RTX 5080) & Turing (RTX 2080 Ti)
 
-Run the exact same kernels + vendor libraries (`cublasSgemm` FP32 & `cublasGemmEx` FP16 Tensor Cores) on an **NVIDIA L4** (e.g. Google Colab L4 runtime) with one command:
+| Device | Architecture | `K0` (1D) | `K1` (2D) | `K3` (`32×32`) | `K3` (`16×16`) | Best `K3` Tile |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| RTX 2080 Ti | Turing (`sm_75`) | 323.8 GF (17.8 GF vertical, **18× drop**) | — | — | — | — |
+| NVIDIA L4 | Ada Lovelace (`sm_89`, 300 GB/s) | 684.0 GF | 1,360.7 GF | **1,933.2 GF** | 1,737.3 GF | **`32×32` (+11.3%)** |
+| RTX 5080 | Blackwell (`sm_120`, 960 GB/s) | 2,364.6 GF | 3,835.8 GF | 4,526.5 GF | **5,056.4 GF** | **`16×16` (+11.7%)** |
 
-```bash
-./scripts/run_cuda_l4.sh
-python3 analysis/plot_benchmarks.py
-python3 analysis/plot_roofline.py
-```
+![Ada Lovelace vs Blackwell Scaling](figures/nvidia_cross_gen.png)
 
-This generates `results/nvidia_l4/l4_ada_4096.csv`, `figures/l4_cuda_progression.png`, `figures/nvidia_cross_gen.png` (Ada Lovelace vs Blackwell), and `figures/roofline_l4.png`.
+> **Why the optimal tile size flips between L4 and RTX 5080:** On the bandwidth-constrained **L4** (300 GB/s GDDR6), `32×32` cuts global memory reads in half compared to `16×16` (32× reuse vs 16×), which outweighs the lower SM occupancy. On the high-bandwidth **RTX 5080** (~960 GB/s GDDR7), memory bandwidth is much less tight, so `16×16` wins by fitting **6 blocks/SM instead of 1** to hide `__syncthreads()` latency.
+
+![NVIDIA RTX Baselines](figures/nvidia_rtx_baselines.png)
 
 ---
 
@@ -73,14 +85,14 @@ make cpu
 
 ### GPU (NVIDIA CUDA — L4 `sm_89` or any CUDA GPU via `ARCH=sm_XX`)
 ```bash
-make cuda ARCH=sm_89
-./build/gemm_cuda --target cuda --size 1025 --runs 1
-./build/gemm_cuda --target cuda --size 4096 --runs 5 --csv results/nvidia_l4/l4_ada_4096.csv
+./scripts/run_cuda_l4.sh                       # Build, validate (1024/1025/4097), benchmark (4096)
+python3 analysis/plot_benchmarks.py            # Regenerate all benchmark figures
+python3 analysis/plot_roofline.py              # Regenerate NVIDIA L4 hierarchical Roofline
 ```
 
 ---
 
 ## Technical Notes
 
-- [`docs/OPTIMIZATION_JOURNEY.md`](docs/OPTIMIZATION_JOURNEY.md) — Why each CPU and CUDA optimization step works (coalescence, L1/L2 caches, SM occupancy, shared memory, cuBLAS row-major trick, FP16 Tensor Cores).
+- [`docs/OPTIMIZATION_JOURNEY.md`](docs/OPTIMIZATION_JOURNEY.md) — Why each CPU and CUDA optimization step works (coalescence, L1/L2 caches, SM occupancy, shared memory, cuBLAS row-major trick, FP16 Tensor Cores, PCIe bottleneck).
 - [`docs/ARM_CPU_OPTIMIZATION.md`](docs/ARM_CPU_OPTIMIZATION.md) — Cache blocking, panel packing, Arm64 NEON `4×8` register layout, and NEON vs AMX/SME.
