@@ -5,7 +5,7 @@
 ![Arm64 NEON](https://img.shields.io/badge/CPU-Arm64%20NEON-0091BD)
 ![NVIDIA CUDA](https://img.shields.io/badge/GPU-NVIDIA%20CUDA%20%2F%20cuBLAS-76B900)
 
-A clean, self-contained **C++20 + CUDA** benchmark lab optimizing dense matrix multiplication ($C = A \times B$, row-major, $N = 4096$) across **Arm64 CPUs** and **three generations of NVIDIA GPUs** under one unified validation and timing protocol:
+**C++20 + CUDA** benchmark lab optimizing dense matrix multiplication ($C = A \times B$, row-major, $N = 4096$) across **Arm64 CPUs** and **three generations of NVIDIA GPUs** under one unified validation and timing protocol:
 
 - **CPU (Arm64 / Armv9):** Apple M4 (10 cores) — from naive `i-j-k` (**2.7 GFLOPS**) to a hand-written **Arm64 NEON `4×8` packed micro-kernel (288.6 GFLOPS)** vs Apple Accelerate AMX/SME (**1,724 GFLOPS**).
 - **GPU (NVIDIA CUDA & cuBLAS):** Hand-written CUDA kernels (`K0` 1D + vertical coalescence collapse, `K1` 2D blocks, `K3` shared memory with zero-padded boundary handling) compared against **`cuBLAS` FP32 (18.45 TFLOPS)** and **`cuBLAS` FP16 Tensor Cores (74.78 TFLOPS)** across **NVIDIA L4 (Ada Lovelace `sm_89`)**, **RTX 5080 (Blackwell `sm_120`)**, and **RTX 2080 Ti (Turing `sm_75`)**.
